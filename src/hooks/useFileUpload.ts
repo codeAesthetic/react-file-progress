@@ -87,7 +87,7 @@ export function useFileUpload(
       if (!url) {
         // eslint-disable-next-line no-console
         console.warn(
-          '[react-file-upload-progress] Cannot upload without a `url`. ' +
+          '[react-file-progress] Cannot upload without a `url`. ' +
             'The file is loaded and available as item.data.'
         )
         return

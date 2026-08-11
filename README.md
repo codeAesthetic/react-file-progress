@@ -1,12 +1,12 @@
-# react-file-upload-progress
+# react-file-progress
 
 > **React file upload component with two progress bars** — one for reading the
 > file from the user's hard disk or SSD into the browser, and a separate one for
 > uploading it to your server. Drag and drop, TypeScript, zero dependencies.
 
-[![NPM](https://img.shields.io/npm/v/react-file-upload-progress.svg)](https://www.npmjs.com/package/react-file-upload-progress) [![License](https://img.shields.io/npm/l/react-file-upload-progress.svg)](https://www.npmjs.com/package/react-file-upload-progress)
+[![NPM](https://img.shields.io/npm/v/react-file-progress.svg)](https://www.npmjs.com/package/react-file-progress) [![License](https://img.shields.io/npm/l/react-file-progress.svg)](https://www.npmjs.com/package/react-file-progress)
 
-**[▶ Try the live demo](https://codeaesthetic.github.io/react-file-upload-progress/)**
+**[▶ Try the live demo](https://codeaesthetic.github.io/react-file-progress/)**
 
 ## What is a "file loading" progress bar?
 
@@ -20,7 +20,7 @@ frozen screen while it happened.
 into the browser.** No server, no network, no upload. Just "your file is being
 loaded, here's how far along it is".
 
-<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/load.gif" alt="Progress bar showing a file being read from the hard disk into the browser, then sitting ready with its name shown" width="520" />
+<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-progress/main/assets/load.gif" alt="Progress bar showing a file being read from the hard disk into the browser, then sitting ready with its name shown" width="520" />
 
 > **The GIF above is slowed down on purpose so you can see the bar move.**
 > On a fast local SSD, reading a 150MB file into the browser takes only about
@@ -39,7 +39,7 @@ that you trigger yourself** — with its own, second progress bar.
 ## Install
 
 ```bash
-npm install --save react-file-upload-progress
+npm install --save react-file-progress
 ```
 
 React 16.8 or newer is required (it is a peer dependency).
@@ -65,7 +65,7 @@ only show you the second one.
 Just load files into the browser. No server involved:
 
 ```tsx
-import { FileUpload } from 'react-file-upload-progress'
+import { FileUpload } from 'react-file-progress'
 
 <FileUpload
   accept='image/*'
@@ -80,7 +80,7 @@ Add a `url` and each ready file gets an Upload button:
 <FileUpload url='/api/upload' onUploadComplete={(item) => console.log(item.response)} />
 ```
 
-<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/upload.gif" alt="Pressing Upload sends the already-loaded file to the server with its own progress bar" width="520" />
+<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-progress/main/assets/upload.gif" alt="Pressing Upload sends the already-loaded file to the server with its own progress bar" width="520" />
 
 Or skip the wait and upload as soon as each file lands:
 
@@ -130,7 +130,7 @@ Rejected files appear in the same list as errors, so there's only one thing to r
 | `Item` | `item`, `upload()`, `cancel()`, `retry()`, `remove()`, `canUpload` |
 | `ProgressBar` | `value`, `status`, plus everything above |
 
-<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/custom.gif" alt="The same uploader rendered with a custom card and a gradient progress bar" width="520" />
+<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-progress/main/assets/custom.gif" alt="The same uploader rendered with a custom card and a gradient progress bar" width="520" />
 
 **CSS** — class names are stable and unhashed (`rfu-root`, `rfu-item`, `rfu-progress`…), bars carry `data-status`, and colors are custom properties:
 
@@ -209,7 +209,7 @@ npm run verify       # generated-file check, lint, typecheck, tests, build
 cd example && npm install && npm run dev
 ```
 
-The example is the [live demo](https://codeaesthetic.github.io/react-file-upload-progress/),
+The example is the [live demo](https://codeaesthetic.github.io/react-file-progress/),
 and `npm run deploy` publishes it to GitHub Pages. Running it locally is worth
 it: the dev server has a deliberately throttled upload endpoint built in, so
 the bars move at a watchable speed instead of finishing instantly.

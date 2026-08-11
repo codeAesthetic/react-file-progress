@@ -1,6 +1,6 @@
 import { styles } from './styles'
 
-const STYLE_ID = 'react-file-upload-progress-styles'
+const STYLE_ID = 'react-file-progress-styles'
 
 let injected = false
 

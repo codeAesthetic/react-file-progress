@@ -86,6 +86,6 @@ export default defineConfig({
   },
   optimizeDeps: {
     // Always read the freshly built dist/ rather than a prebundled copy.
-    exclude: ['react-file-upload-progress']
+    exclude: ['react-file-progress']
   }
 })

@@ -5,12 +5,12 @@ import {
   FileUpload,
   ProgressBar,
   formatBytes
-} from 'react-file-upload-progress'
+} from 'react-file-progress'
 import type {
   FileItemProps,
   ProgressBarProps,
   UseFileUploadResult
-} from 'react-file-upload-progress'
+} from 'react-file-progress'
 // Note: no stylesheet import. The components inject their own styles.
 
 // The dev server has a deliberately throttled upload endpoint (see
@@ -285,7 +285,7 @@ const App = () => {
   return (
     <main className='page'>
       <header>
-        <h1>react-file-upload-progress</h1>
+        <h1>react-file-progress</h1>
         <p className='sub'>
           A progress bar for getting a file <em>into the browser</em> — and
           another for sending it to a server, only when you say so.
