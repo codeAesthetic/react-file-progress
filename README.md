@@ -6,9 +6,26 @@
 
 **[▶ Try the live demo](https://codeaesthetic.github.io/react-file-upload-progress/)**
 
-Picking a large file isn't instant — reading it off disk into browser memory takes real time, and users stare at nothing while it happens. This shows that. Uploading to a server is a **separate step you trigger yourself**.
+## What is a "file loading" progress bar?
 
-<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/load.gif" alt="A file loading from disk into the browser, then sitting ready with its name shown" width="520" />
+When someone picks a file, the browser does **not** have it yet. The file is
+still sitting on their **hard drive or SSD**, and it has to be read from that
+disk into the browser's memory before your JavaScript can touch it. For a big
+video or a large PDF that read takes real time, and until now users stared at a
+frozen screen while it happened.
+
+**This library shows a progress bar for that read — from the hard disk / SSD
+into the browser.** No server, no network, no upload. Just "your file is being
+loaded, here's how far along it is".
+
+<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/load.gif" alt="Progress bar showing a file being read from the hard disk into the browser, then sitting ready with its name shown" width="520" />
+
+*(The demo simulates a slower drive. Off a fast local SSD a 150MB file is read
+in roughly 90ms — the bar earns its keep on network drives, cloud-synced
+folders like iCloud or Google Drive, external USB disks, and phones.)*
+
+Sending that file to your server afterwards is a **completely separate step
+that you trigger yourself** — with its own, second progress bar.
 
 - Zero dependencies, no CSS import, TypeScript types, SSR safe
 - Works with **no server at all** — `url` is optional
@@ -34,6 +51,10 @@ A file **always** loads into the browser, with a progress bar. It then sits at
 `ready` — name shown, bytes available on `item.data` — until you upload it. Set
 `uploadFileOnLoad` if you'd rather that happen automatically.
 
+In other words: **stage one is disk → browser** (reading the file off the hard
+drive), **stage two is browser → server** (the actual upload). Most libraries
+only show you the second one.
+
 ## Usage
 
 Just load files into the browser. No server involved:
@@ -55,6 +76,11 @@ Add a `url` and each ready file gets an Upload button:
 ```
 
 <img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/upload.gif" alt="Pressing Upload sends the already-loaded file to the server with its own progress bar" width="520" />
+
+The same upload again, paced to about nine seconds so the bar is easier to
+follow — the example's dev server takes a `?ms=` parameter for exactly this:
+
+<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/upload-slow.gif" alt="A slowed-down upload, the progress bar creeping from 16% to 71%" width="520" />
 
 Or skip the wait and upload as soon as each file lands:
 

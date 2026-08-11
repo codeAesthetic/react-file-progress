@@ -11,23 +11,36 @@ import type { Plugin } from 'vite'
  * speed you can actually watch. It also means the example needs no second
  * process and no dependencies.
  *
- * `/api/upload-fail` exists to demo the error and retry states.
+ * `/api/upload-fail` demos the error and retry states, and `?ms=` overrides how
+ * long the upload should take.
  */
 function mockUploadServer(): Plugin {
   /** Roughly how long any upload should take, whatever the file size. */
-  const TARGET_UPLOAD_MS = 4500
+  const TARGET_UPLOAD_MS = 6000
 
   return {
     name: 'mock-upload-server',
     configureServer(server) {
-      server.middlewares.use('/api/upload', (req, res) => {
+      // Mounted at /api rather than /api/upload: connect only treats a mount
+      // path as matching when the next character is '/' or '?', so an exact
+      // '/api/upload' mount would never see '/api/upload-fail' at all.
+      server.middlewares.use('/api', (req, res, next) => {
+        const url = new URL(req.url ?? '/', 'http://localhost')
+        if (!url.pathname.startsWith('/upload')) {
+          next()
+          return
+        }
         if (req.method !== 'POST' && req.method !== 'PUT') {
           res.statusCode = 405
           res.end()
           return
         }
 
-        const shouldFail = (req.url ?? '').includes('fail')
+        const shouldFail = url.pathname.includes('fail')
+        const targetMs = Math.min(
+          60000,
+          Math.max(500, Number(url.searchParams.get('ms')) || TARGET_UPLOAD_MS)
+        )
         const declared = Number(req.headers['content-length'] ?? 0)
         let received = 0
 
@@ -39,7 +52,7 @@ function mockUploadServer(): Plugin {
           // files finish instantly and large ones take minutes — neither of
           // which shows a progress bar off well.
           const chunks = declared > 0 ? Math.max(1, declared / chunk.length) : 100
-          const perChunk = Math.min(120, Math.max(6, TARGET_UPLOAD_MS / chunks))
+          const perChunk = Math.min(250, Math.max(6, targetMs / chunks))
 
           req.pause()
           setTimeout(() => req.resume(), perChunk)

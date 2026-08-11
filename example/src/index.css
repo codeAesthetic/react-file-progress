@@ -81,6 +81,59 @@ h2 {
   margin-bottom: 40px;
 }
 
+.panel {
+  padding-top: 24px;
+  margin-top: 8px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px 20px;
+  margin: 14px 0 18px;
+}
+
+.ctl {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: #374151;
+}
+
+.ctl-wide {
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+}
+
+.ctl input[type='range'],
+.ctl select {
+  width: 100%;
+}
+
+.ctl input:disabled + span {
+  color: #9ca3af;
+}
+
+.ctl code {
+  padding: 1px 4px;
+  background: #f3f4f6;
+  border-radius: 4px;
+}
+
+.snippet {
+  padding: 12px 14px;
+  margin: 0;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #e5e7eb;
+  background: #111827;
+  border-radius: 10px;
+}
+
 .note {
   padding-top: 20px;
   margin-top: 24px;

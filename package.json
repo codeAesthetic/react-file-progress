@@ -1,7 +1,7 @@
 {
   "name": "react-file-upload-progress",
   "version": "1.0.0",
-  "description": "React progress bar for loading a file into the browser, plus a separate one for uploading it to your server when you choose. Drop zone, swappable components, zero dependencies, TypeScript types",
+  "description": "React progress bar for reading a file from the hard disk/SSD into the browser, plus a separate one for uploading it to your server when you choose. Drop zone, swappable components, zero dependencies, TypeScript types",
   "author": "https://github.com/codeAesthetic",
   "license": "MIT",
   "repository": {
@@ -138,6 +138,17 @@
     "component",
     "components",
     "frontend",
-    "web"
+    "web",
+    "hard-drive",
+    "disk",
+    "disk-to-browser",
+    "file-read-progress",
+    "read-progress",
+    "local-file",
+    "client-side",
+    "browser",
+    "preview",
+    "file-size",
+    "validation"
   ]
 }
