@@ -1,6 +1,8 @@
 # react-file-upload-progress
 
-> A progress bar for getting a file **into the browser** — and another for sending it to your server, only when you say so
+> **React file upload component with two progress bars** — one for reading the
+> file from the user's hard disk or SSD into the browser, and a separate one for
+> uploading it to your server. Drag and drop, TypeScript, zero dependencies.
 
 [![NPM](https://img.shields.io/npm/v/react-file-upload-progress.svg)](https://www.npmjs.com/package/react-file-upload-progress) [![License](https://img.shields.io/npm/l/react-file-upload-progress.svg)](https://www.npmjs.com/package/react-file-upload-progress)
 
@@ -20,9 +22,12 @@ loaded, here's how far along it is".
 
 <img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/load.gif" alt="Progress bar showing a file being read from the hard disk into the browser, then sitting ready with its name shown" width="520" />
 
-*(The demo simulates a slower drive. Off a fast local SSD a 150MB file is read
-in roughly 90ms — the bar earns its keep on network drives, cloud-synced
-folders like iCloud or Google Drive, external USB disks, and phones.)*
+> **The GIF above is slowed down on purpose so you can see the bar move.**
+> On a fast local SSD, reading a 150MB file into the browser takes only about
+> **90 milliseconds** — measured, not guessed. The bar earns its keep where that
+> read is genuinely slow: network drives and SMB shares, cloud-synced folders
+> like iCloud or Google Drive, external USB disks, SD cards, and phones. On a
+> quick SSD it simply flashes past, which is the correct behaviour.
 
 Sending that file to your server afterwards is a **completely separate step
 that you trigger yourself** — with its own, second progress bar.
@@ -76,11 +81,6 @@ Add a `url` and each ready file gets an Upload button:
 ```
 
 <img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/upload.gif" alt="Pressing Upload sends the already-loaded file to the server with its own progress bar" width="520" />
-
-The same upload again, paced to about nine seconds so the bar is easier to
-follow — the example's dev server takes a `?ms=` parameter for exactly this:
-
-<img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/upload-slow.gif" alt="A slowed-down upload, the progress bar creeping from 16% to 71%" width="520" />
 
 Or skip the wait and upload as soon as each file lands:
 
@@ -162,6 +162,36 @@ the loaded `Blob`. `upload()` sends every ready file; `upload(id)` sends one.
 `item.data` is kept until you `remove()` the file, so previews and re-uploads
 never re-read from disk. Several large files therefore stay in memory — call
 `remove()` or `clear()` when you're done with them.
+
+## FAQ
+
+**How do I show a progress bar while a file loads into the browser in React?**
+Render `<FileUpload />` with no `url`. Every file added is read from disk with a
+live progress bar and ends up at `ready`, with its bytes on `item.data`. Nothing
+is sent anywhere.
+
+**How do I show upload progress without uploading immediately?**
+That is the default here. The file loads into the browser and waits. Call
+`upload()` from your own button when you're ready, or set `uploadFileOnLoad` to
+send it automatically.
+
+**Why doesn't my upload progress bar work with `fetch`?**
+`fetch` cannot report upload progress portably — streaming request bodies need
+`duplex: 'half'`, which is Chromium-only and requires HTTP/2. This library uses
+`XMLHttpRequest`, whose `upload.onprogress` works everywhere.
+
+**How do I read a large file in the browser without freezing the UI?**
+`Blob.stream()` reads it in chunks so the main thread stays responsive, and each
+chunk updates progress. This library does that for you and falls back to
+`FileReader` on older browsers.
+
+**How do I limit file type and size?**
+`accept='image/*,.pdf'` and `maxSize={10 * 1024 * 1024}`. Rejected files appear
+in the same list with an error, so there's only one thing to render.
+
+**Does it work without the built-in UI?**
+Yes — `useFileUpload()` gives you the same logic headless, or pass a `children`
+render prop to keep the logic and write your own markup.
 
 ## Notes
 
