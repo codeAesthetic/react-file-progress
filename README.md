@@ -4,6 +4,8 @@
 
 [![NPM](https://img.shields.io/npm/v/react-file-upload-progress.svg)](https://www.npmjs.com/package/react-file-upload-progress) [![License](https://img.shields.io/npm/l/react-file-upload-progress.svg)](https://www.npmjs.com/package/react-file-upload-progress)
 
+**[▶ Try the live demo](https://codeaesthetic.github.io/react-file-upload-progress/)**
+
 Picking a large file isn't instant — reading it off disk into browser memory takes real time, and users stare at nothing while it happens. This shows that. Uploading to a server is a **separate step you trigger yourself**.
 
 <img src="https://raw.githubusercontent.com/codeAesthetic/react-file-upload-progress/main/assets/load.gif" alt="A file loading from disk into the browser, then sitting ready with its name shown" width="520" />
@@ -150,6 +152,11 @@ npm install          # installs and builds
 npm run verify       # generated-file check, lint, typecheck, tests, build
 cd example && npm install && npm run dev
 ```
+
+The example is the [live demo](https://codeaesthetic.github.io/react-file-upload-progress/),
+and `npm run deploy` publishes it to GitHub Pages. Running it locally is worth
+it: the dev server has a deliberately throttled upload endpoint built in, so
+the bars move at a watchable speed instead of finishing instantly.
 
 Styles live in `src/styles.css` — the single source of truth. A script turns it
 into `src/styles.ts` (injected at runtime) and copies it to `dist/index.css`;
