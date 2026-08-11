@@ -25,7 +25,7 @@ export const styles = `/*
 .rfu-root,
 .rfu-progress {
   --rfu-bar-color: #3b82f6;
-  --rfu-bar-color-reading: #a78bfa;
+  --rfu-bar-color-loading: #a78bfa;
   --rfu-bar-track: rgba(0, 0, 0, 0.09);
   --rfu-bar-height: 6px;
   --rfu-bar-width: 100%;
@@ -58,9 +58,9 @@ export const styles = `/*
 }
 
 /*
- * The real input stays in the DOM and focusable-adjacent rather than
- * \`display: none\`, so form associations and testing-library's file upload
- * helpers keep working. It is the drop zone button that is visible.
+ * The real input stays in the DOM rather than \`display: none\`, so form
+ * associations and testing-library's upload helpers keep working. It is the
+ * drop zone button that is visible.
  */
 .rfu-input {
   position: absolute;
@@ -158,7 +158,26 @@ export const styles = `/*
 .rfu-item-actions {
   display: flex;
   flex: none;
-  gap: 2px;
+  gap: 4px;
+  align-items: center;
+}
+
+.rfu-btn {
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--rfu-text);
+  background: transparent;
+  border: 1px solid var(--rfu-border);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .rfu-btn:hover {
+    border-color: var(--rfu-bar-color);
+    background: var(--rfu-accent-soft);
+  }
 }
 
 .rfu-icon-btn {
@@ -181,6 +200,7 @@ export const styles = `/*
   }
 }
 
+.rfu-btn:focus-visible,
 .rfu-icon-btn:focus-visible {
   outline: 2px solid var(--rfu-bar-color);
   outline-offset: 1px;
@@ -192,14 +212,7 @@ export const styles = `/*
   font-variant-numeric: tabular-nums;
 }
 
-.rfu-item[data-phase='error'] .rfu-item-status {
-  color: var(--rfu-danger);
-}
-
-.rfu-rejected {
-  margin: 0;
-  padding: 0 0 0 16px;
-  font-size: 12px;
+.rfu-item[data-status='error'] .rfu-item-status {
   color: var(--rfu-danger);
 }
 
@@ -227,24 +240,23 @@ export const styles = `/*
   background: var(--rfu-bar-color);
   border-radius: inherit;
   /*
-   * Progress is already throttled to ~10 updates a second, which reads as
-   * stepping without a transition to smooth the gaps between ticks.
+   * Progress is throttled to ~10 updates a second, which reads as stepping
+   * without a transition to smooth the gaps between ticks.
    */
   transition: width 0.15s linear, background-color 0.2s ease;
 }
 
-/* Reading and uploading get different tints — the two phases are the whole
- * point of the library, and a single color makes them indistinguishable. */
-.rfu-progress[data-phase='reading'] .rfu-progress-fill {
-  background: var(--rfu-bar-color-reading);
+/* Loading into the browser and uploading to a server are different operations,
+ * and a single color makes them indistinguishable. */
+.rfu-progress[data-status='loading'] .rfu-progress-fill {
+  background: var(--rfu-bar-color-loading);
 }
 
-.rfu-progress[data-phase='success'] .rfu-progress-fill {
+.rfu-progress[data-status='uploaded'] .rfu-progress-fill {
   background: var(--rfu-success);
 }
 
-.rfu-progress[data-phase='error'] .rfu-progress-fill,
-.rfu-progress[data-phase='canceled'] .rfu-progress-fill {
+.rfu-progress[data-status='error'] .rfu-progress-fill {
   background: var(--rfu-danger);
 }
 

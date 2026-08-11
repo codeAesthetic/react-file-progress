@@ -1,17 +1,22 @@
-import type { TransferError, TransferErrorCode } from './types'
+export type TransferErrorCode = 'aborted' | 'network' | 'http' | 'load'
+
+export interface TransferError extends Error {
+  code: TransferErrorCode
+  /** HTTP status, present when `code` is 'http'. */
+  status?: number
+}
 
 /**
  * Errors carry a `code` rather than being distinct subclasses.
  *
  * Subclassing Error means either shipping `Object.setPrototypeOf` shims for
  * older transpile targets or accepting that `instanceof` silently fails there.
- * A discriminant field costs nothing, narrows just as well in TypeScript, and
- * survives being serialized across a worker or logged.
+ * A discriminant field costs nothing and narrows just as well in TypeScript.
  */
 export function createTransferError(
   code: TransferErrorCode,
   message: string,
-  extra?: { status?: number; response?: string; cause?: unknown }
+  extra?: { status?: number; cause?: unknown }
 ): TransferError {
   const error = new Error(message) as TransferError
   error.code = code
@@ -19,7 +24,6 @@ export function createTransferError(
   // means existing `err.name === 'AbortError'` checks in consumer code keep working.
   if (code === 'aborted') error.name = 'AbortError'
   if (extra?.status !== undefined) error.status = extra.status
-  if (extra?.response !== undefined) error.response = extra.response
   if (extra?.cause !== undefined) {
     ;(error as { cause?: unknown }).cause = extra.cause
   }

@@ -14,7 +14,8 @@ import type { Plugin } from 'vite'
  * `/api/upload-fail` exists to demo the error and retry states.
  */
 function mockUploadServer(): Plugin {
-  const CHUNK_DELAY_MS = 35
+  /** Roughly how long any upload should take, whatever the file size. */
+  const TARGET_UPLOAD_MS = 4500
 
   return {
     name: 'mock-upload-server',
@@ -27,12 +28,21 @@ function mockUploadServer(): Plugin {
         }
 
         const shouldFail = (req.url ?? '').includes('fail')
+        const declared = Number(req.headers['content-length'] ?? 0)
         let received = 0
 
         req.on('data', (chunk: Buffer) => {
           received += chunk.length
+
+          // Pace by the declared size so a 2MB file and a 60MB file both take
+          // about the same few seconds. A fixed per-chunk delay would make small
+          // files finish instantly and large ones take minutes — neither of
+          // which shows a progress bar off well.
+          const chunks = declared > 0 ? Math.max(1, declared / chunk.length) : 100
+          const perChunk = Math.min(120, Math.max(6, TARGET_UPLOAD_MS / chunks))
+
           req.pause()
-          setTimeout(() => req.resume(), CHUNK_DELAY_MS)
+          setTimeout(() => req.resume(), perChunk)
         })
 
         req.on('end', () => {

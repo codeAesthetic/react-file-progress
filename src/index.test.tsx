@@ -13,6 +13,18 @@ const fileInput = (container: HTMLElement): HTMLInputElement => {
   return input as HTMLInputElement
 }
 
+const drop = (container: HTMLElement, ...files: File[]): void => {
+  fireEvent.change(fileInput(container), { target: { files } })
+}
+
+/** Waits for the file to finish loading into the browser and reach `ready`. */
+const waitForReady = async (name: string): Promise<void> => {
+  await waitFor(() =>
+    expect(screen.getByText(/In browser/)).toBeInTheDocument()
+  )
+  expect(screen.getByText(name)).toBeInTheDocument()
+}
+
 describe('ProgressBar', () => {
   it('exposes the value to assistive technology', () => {
     render(<ProgressBar value={42} aria-label='Upload' />)
@@ -47,11 +59,11 @@ describe('ProgressBar', () => {
     expect(root.style.getPropertyValue('--rfu-bar-color')).toBe('#f00')
   })
 
-  it('tags the phase so reading and uploading can be styled apart', () => {
-    const { container } = render(<ProgressBar value={10} phase='reading' />)
+  it('tags the status so loading and uploading can be styled apart', () => {
+    const { container } = render(<ProgressBar value={10} status='loading' />)
     expect(container.querySelector('.rfu-progress')).toHaveAttribute(
-      'data-phase',
-      'reading'
+      'data-status',
+      'loading'
     )
   })
 
@@ -69,14 +81,14 @@ describe('style injection', () => {
       <>
         <ProgressBar value={1} />
         <ProgressBar value={2} />
-        <FileUpload url='/api/upload' />
+        <FileUpload />
       </>
     )
     expect(document.querySelectorAll(`#${STYLE_ELEMENT_ID}`)).toHaveLength(1)
   })
 })
 
-describe('FileUpload', () => {
+describe('loading into the browser', () => {
   beforeEach(() => {
     FakeXHR.reset()
     vi.stubGlobal('XMLHttpRequest', FakeXHRConstructor)
@@ -86,160 +98,229 @@ describe('FileUpload', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders the drop zone with its label and hint', () => {
-    render(<FileUpload url='/api/upload' label='Drop it' hint='Max 5MB' />)
-    expect(screen.getByText('Drop it')).toBeInTheDocument()
-    expect(screen.getByText('Max 5MB')).toBeInTheDocument()
-  })
-
-  it('carries a chosen file through to a completed upload', async () => {
-    const onAllComplete = vi.fn()
+  it('loads an added file and stops there — nothing is uploaded', async () => {
+    const onLoadComplete = vi.fn()
     const { container } = render(
-      <FileUpload url='/api/upload' onAllComplete={onAllComplete} />
+      <FileUpload url='/api/upload' onLoadComplete={onLoadComplete} />
     )
 
-    fireEvent.change(fileInput(container), {
-      target: { files: [makeFile('report.pdf', 1000, 'application/pdf')] }
-    })
+    drop(container, makeFile('notes.txt', 400))
 
-    expect(screen.getByText('report.pdf')).toBeInTheDocument()
+    await waitForReady('notes.txt')
+    expect(screen.getByText(/In browser/)).toBeInTheDocument()
+    // The whole point: no request was made.
+    expect(FakeXHR.instances).toHaveLength(0)
+    expect(onLoadComplete).toHaveBeenCalledTimes(1)
+  })
 
+  it('hands back the loaded bytes on the item', async () => {
+    const onLoadComplete = vi.fn()
+    const { container } = render(<FileUpload onLoadComplete={onLoadComplete} />)
+
+    drop(container, makeFile('data.bin', 128))
+
+    await waitFor(() => expect(onLoadComplete).toHaveBeenCalled())
+    const item = onLoadComplete.mock.calls[0][0]
+    expect(item.status).toBe('ready')
+    expect(item.data).toBeInstanceOf(Blob)
+    expect(item.data.size).toBe(128)
+  })
+
+  it('works with no url at all — the load-only case', async () => {
+    const { container } = render(<FileUpload />)
+    drop(container, makeFile('local.txt', 200))
+
+    await waitForReady('local.txt')
+    // No url means no upload button, because there is nowhere to send it.
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull()
+  })
+})
+
+describe('uploading', () => {
+  beforeEach(() => {
+    FakeXHR.reset()
+    vi.stubGlobal('XMLHttpRequest', FakeXHRConstructor)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('uploads only once the button is pressed', async () => {
+    const onUploadComplete = vi.fn()
+    const { container } = render(
+      <FileUpload url='/api/upload' onUploadComplete={onUploadComplete} />
+    )
+
+    drop(container, makeFile('report.pdf', 1000))
+    await waitForReady('report.pdf')
+    expect(FakeXHR.instances).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
     await waitFor(() => expect(FakeXHR.instances).toHaveLength(1))
-    const xhr = FakeXHR.last()
 
-    act(() => xhr.progress(500, 1000))
+    act(() => FakeXHR.last().progress(500, 1000))
     await waitFor(() =>
       expect(
         screen.getByRole('progressbar', { name: /report.pdf/ })
       ).toHaveAttribute('aria-valuenow', '50')
     )
 
-    act(() => xhr.respond(200, '{"ok":true}'))
+    act(() => FakeXHR.last().respond(200, '{"id":7}'))
     await waitFor(() =>
       expect(screen.getByText(/Uploaded/)).toBeInTheDocument()
     )
-    await waitFor(() => expect(onAllComplete).toHaveBeenCalledTimes(1))
+    expect(onUploadComplete.mock.calls[0][0].response).toEqual({ id: 7 })
   })
 
-  it('turns away a file over maxSize without starting a request', async () => {
-    const { container } = render(<FileUpload url='/api/upload' maxSize={100} />)
-
-    fireEvent.change(fileInput(container), {
-      target: { files: [makeFile('huge.bin', 5000)] }
-    })
-
-    expect(screen.getByText(/over the 100 B limit/)).toBeInTheDocument()
-    expect(FakeXHR.instances).toHaveLength(0)
-  })
-
-  it('turns away a file the accept list does not cover', () => {
+  it('uploads automatically with uploadFileOnLoad', async () => {
     const { container } = render(
-      <FileUpload url='/api/upload' accept='image/*' />
+      <FileUpload url='/api/upload' uploadFileOnLoad />
     )
 
-    fireEvent.change(fileInput(container), {
-      target: { files: [makeFile('notes.txt', 10, 'text/plain')] }
-    })
+    drop(container, makeFile('auto.txt', 300))
 
-    expect(screen.getByText(/not an accepted file type/)).toBeInTheDocument()
-    expect(FakeXHR.instances).toHaveLength(0)
+    await waitFor(() => expect(FakeXHR.instances).toHaveLength(1))
+    // No manual button — it would be redundant.
+    expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull()
+
+    act(() => FakeXHR.last().respond(200))
+    await waitFor(() =>
+      expect(screen.getByText(/Uploaded/)).toBeInTheDocument()
+    )
   })
 
-  it('aborts the request when the item is canceled', async () => {
+  it('returns to ready when an upload is canceled, keeping the file', async () => {
     const { container } = render(<FileUpload url='/api/upload' />)
 
-    fireEvent.change(fileInput(container), {
-      target: { files: [makeFile('big.zip', 9000)] }
-    })
+    drop(container, makeFile('big.zip', 9000))
+    await waitForReady('big.zip')
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
 
     await waitFor(() => expect(FakeXHR.instances).toHaveLength(1))
     fireEvent.click(screen.getByRole('button', { name: /Cancel big.zip/ }))
 
     expect(FakeXHR.last().aborted).toBe(true)
+    // The bytes never left the browser, so the file is ready to send again.
     await waitFor(() =>
-      expect(screen.getByText('Canceled')).toBeInTheDocument()
+      expect(screen.getByText(/In browser/)).toBeInTheDocument()
     )
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument()
   })
 
-  it('surfaces a failed upload and offers a retry', async () => {
-    const { container } = render(<FileUpload url='/api/upload' />)
+  it('surfaces a failed upload and retries it', async () => {
+    const onError = vi.fn()
+    const { container } = render(
+      <FileUpload url='/api/upload' onError={onError} />
+    )
 
-    fireEvent.change(fileInput(container), {
-      target: { files: [makeFile('a.txt', 10)] }
-    })
+    drop(container, makeFile('a.txt', 100))
+    await waitForReady('a.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
 
     await waitFor(() => expect(FakeXHR.instances).toHaveLength(1))
-    act(() => FakeXHR.last().respond(500, 'server exploded'))
+    act(() => FakeXHR.last().respond(500))
 
     await waitFor(() =>
       expect(screen.getByText(/status 500/)).toBeInTheDocument()
     )
+    expect(onError).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole('button', { name: /Retry a.txt/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(FakeXHR.instances).toHaveLength(2))
   })
+})
 
-  it('holds files back until start() when autoStart is off', async () => {
+describe('validation', () => {
+  beforeEach(() => {
+    FakeXHR.reset()
+    vi.stubGlobal('XMLHttpRequest', FakeXHRConstructor)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('shows an oversized file as an error in the same list', async () => {
+    const onError = vi.fn()
     const { container } = render(
-      <FileUpload url='/api/upload' autoStart={false}>
-        {(api) => (
-          <button type='button' onClick={() => api.start()}>
-            Upload {api.items.length}
-          </button>
-        )}
-      </FileUpload>
+      <FileUpload url='/api/upload' maxSize={100} onError={onError} />
     )
 
-    fireEvent.change(fileInput(container), {
-      target: { files: [makeFile('a.txt', 10)] }
-    })
+    drop(container, makeFile('huge.bin', 5000))
 
-    expect(screen.getByText(/Upload 1/)).toBeInTheDocument()
+    expect(screen.getByText(/over the 100 B limit/)).toBeInTheDocument()
+    expect(screen.getByText('huge.bin')).toBeInTheDocument()
+    expect(onError).toHaveBeenCalledTimes(1)
     expect(FakeXHR.instances).toHaveLength(0)
-
-    fireEvent.click(screen.getByRole('button'))
-    await waitFor(() => expect(FakeXHR.instances).toHaveLength(1))
   })
 
-  it('keeps only `concurrency` uploads in flight at once', async () => {
-    const { container } = render(
-      <FileUpload url='/api/upload' concurrency={2} />
-    )
+  it('rejects a file the accept list does not cover', () => {
+    const { container } = render(<FileUpload accept='image/*' />)
+    drop(container, makeFile('notes.txt', 10, 'text/plain'))
+    expect(screen.getByText(/not an accepted file type/)).toBeInTheDocument()
+  })
+})
 
-    fireEvent.change(fileInput(container), {
-      target: {
-        files: [
-          makeFile('1.txt', 10),
-          makeFile('2.txt', 10),
-          makeFile('3.txt', 10)
-        ]
-      }
-    })
-
-    await waitFor(() => expect(FakeXHR.instances).toHaveLength(2))
-    // The third only starts once a slot frees up.
-    act(() => FakeXHR.instances[0].respond(200))
-    await waitFor(() => expect(FakeXHR.instances).toHaveLength(3))
+describe('customization', () => {
+  beforeEach(() => {
+    FakeXHR.reset()
+    vi.stubGlobal('XMLHttpRequest', FakeXHRConstructor)
   })
 
-  it('lets a custom component replace the bar entirely', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('lets a custom component replace the bar', async () => {
     const CustomBar = ({ value }: { value: number }): React.ReactElement => (
       <div data-testid='custom-bar'>{Math.round(value)}</div>
     )
 
     const { container } = render(
-      <FileUpload
-        url='/api/upload'
-        autoStart={false}
-        components={{ ProgressBar: CustomBar }}
-      />
+      <FileUpload url='/api/upload' components={{ ProgressBar: CustomBar }} />
     )
 
-    fireEvent.change(fileInput(container), {
-      target: { files: [makeFile('a.txt', 10)] }
-    })
+    drop(container, makeFile('a.txt', 100))
+    await waitForReady('a.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
 
-    expect(screen.getByTestId('custom-bar')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByTestId('custom-bar')).toBeInTheDocument()
+    )
     expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+
+  it('lets a custom container wrap the whole thing', () => {
+    const MyCard = ({
+      children
+    }: {
+      children: React.ReactNode
+    }): React.ReactElement => (
+      <section data-testid='my-card'>{children}</section>
+    )
+
+    render(<FileUpload components={{ Container: MyCard }} />)
+    expect(screen.getByTestId('my-card')).toBeInTheDocument()
+  })
+
+  it('hands the whole api to a render prop', async () => {
+    const { container } = render(
+      <FileUpload url='/api/upload'>
+        {({ items, upload }) => (
+          <button type='button' onClick={() => upload()}>
+            Send {items.length} ({items[0]?.status ?? 'none'})
+          </button>
+        )}
+      </FileUpload>
+    )
+
+    drop(container, makeFile('a.txt', 100))
+    await waitFor(() =>
+      expect(screen.getByText(/Send 1 \(ready\)/)).toBeInTheDocument()
+    )
+
+    fireEvent.click(screen.getByRole('button'))
+    await waitFor(() => expect(FakeXHR.instances).toHaveLength(1))
   })
 })

@@ -1,6 +1,6 @@
 import { createTransferError } from './errors'
 
-export interface ReadOptions {
+export interface LoadOptions {
   /** Called as bytes arrive. `total` is 0 when the size is unknown. */
   onProgress?: (loaded: number, total: number) => void
   signal?: AbortSignal
@@ -21,9 +21,9 @@ export function supportsBlobStream(blob: Blob): boolean {
 }
 
 /** Preferred path: bytes arrive in chunks, so progress is genuinely continuous. */
-export async function readViaStream(
+export async function loadViaStream(
   blob: Blob,
-  options: ReadOptions = {}
+  options: LoadOptions = {}
 ): Promise<Blob> {
   const { onProgress, signal } = options
   const total = blob.size
@@ -34,7 +34,7 @@ export async function readViaStream(
   try {
     for (;;) {
       if (signal?.aborted) {
-        throw createTransferError('aborted', 'File read was canceled')
+        throw createTransferError('aborted', 'Canceled')
       }
       const { done, value } = await reader.read()
       if (done) break
@@ -56,15 +56,15 @@ export async function readViaStream(
 }
 
 /** Fallback path: one buffer at the end, but `onprogress` still ticks. */
-export function readViaFileReader(
+export function loadViaFileReader(
   blob: Blob,
-  options: ReadOptions = {}
+  options: LoadOptions = {}
 ): Promise<Blob> {
   const { onProgress, signal } = options
 
   return new Promise<Blob>((resolve, reject) => {
     if (signal?.aborted) {
-      reject(createTransferError('aborted', 'File read was canceled'))
+      reject(createTransferError('aborted', 'Canceled'))
       return
     }
 
@@ -84,7 +84,7 @@ export function readViaFileReader(
       cleanup()
       reject(
         createTransferError(
-          'read',
+          'load',
           reader.error?.message || 'The file could not be read',
           { cause: reader.error }
         )
@@ -92,7 +92,7 @@ export function readViaFileReader(
     }
     reader.onabort = () => {
       cleanup()
-      reject(createTransferError('aborted', 'File read was canceled'))
+      reject(createTransferError('aborted', 'Canceled'))
     }
 
     signal?.addEventListener('abort', abort)
@@ -101,21 +101,20 @@ export function readViaFileReader(
 }
 
 /**
- * Reads a file off disk into memory, reporting progress as it goes.
+ * Loads a file off disk into browser memory, reporting progress as it goes.
  *
- * Worth saying plainly: you usually do not need this. Handing a File straight
- * to XHR streams it from disk without a memory copy. Read it first only when
- * you need the bytes on the client — a thumbnail, a checksum, compression.
+ * This is the library's default behavior — it happens for every file that gets
+ * added, whether or not it is ever uploaded anywhere.
  */
-export function readFileWithProgress(
+export function loadFileWithProgress(
   blob: Blob,
-  options: ReadOptions = {}
+  options: LoadOptions = {}
 ): Promise<Blob> {
   if (blob.size === 0) {
     options.onProgress?.(0, 0)
     return Promise.resolve(blob)
   }
   return supportsBlobStream(blob)
-    ? readViaStream(blob, options)
-    : readViaFileReader(blob, options)
+    ? loadViaStream(blob, options)
+    : loadViaFileReader(blob, options)
 }

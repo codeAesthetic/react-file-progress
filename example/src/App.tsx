@@ -1,63 +1,61 @@
 import { memo, useState } from 'react'
 
-import {
-  FileUpload,
-  ProgressBar,
-  formatBytes,
-  useFileUpload
+import { FileUpload, formatBytes } from 'react-file-upload-progress'
+import type {
+  FileItemProps,
+  ProgressBarProps
 } from 'react-file-upload-progress'
-import type { FileItemProps, ProgressBarProps } from 'react-file-upload-progress'
 // Note: no stylesheet import. The components inject their own styles.
 
-const UPLOAD_URL = '/api/upload'
-const FAILING_URL = '/api/upload-fail'
+// The dev server has a deliberately throttled upload endpoint (see
+// vite.config.ts). A static build has no server, so it posts to a public echo
+// service instead — with a small size cap, since it is somebody else's box.
+const PROD = import.meta.env.PROD
+const UPLOAD_URL = PROD ? 'https://httpbin.org/post' : '/api/upload'
+const FAILING_URL = PROD ? 'https://httpbin.org/status/500' : '/api/upload-fail'
+const MAX_SIZE = PROD ? 5e6 : 200e6
 
-type DemoId = 'default' | 'phases' | 'themed' | 'slots' | 'headless'
+type DemoId = 'load' | 'upload' | 'auto' | 'custom'
 
 const DEMOS: Array<{ id: DemoId; title: string; blurb: string }> = [
   {
-    id: 'default',
-    title: 'Default',
+    id: 'load',
+    title: 'Load into browser',
     blurb:
-      'Upload only. The File streams straight from disk to the server — nothing is read into memory first.'
+      'The default, and no server anywhere — not even a url. Drop something big to watch it load off disk. It stops at ready, with the bytes on item.data.'
   },
   {
-    id: 'phases',
-    title: 'Read + upload',
+    id: 'upload',
+    title: 'Upload on click',
     blurb:
-      'readBeforeUpload turns on the disk-read phase. Watch the bar go purple while reading, then blue while uploading.'
+      'Same load, but a url is set — so each ready file gets an Upload button that you press when you want.'
   },
   {
-    id: 'themed',
-    title: 'Themed bar',
-    blurb: 'width, color, height and trackColor on the progress bar.'
+    id: 'auto',
+    title: 'uploadFileOnLoad',
+    blurb:
+      'One flag, and the upload fires the moment the file finishes loading. No button.'
   },
   {
-    id: 'slots',
-    title: 'Custom components',
-    blurb: 'The card and the bar swapped for your own components.'
-  },
-  {
-    id: 'headless',
-    title: 'Headless',
-    blurb: 'useFileUpload on its own, with the UI written from scratch.'
+    id: 'custom',
+    title: 'Customize',
+    blurb: 'The card and the bar replaced with your own components.'
   }
 ]
 
 /* ---------- custom slot components ---------- */
 
-const StripeBar = memo(function StripeBar({
-  value,
-  phase
-}: ProgressBarProps) {
-  const done = phase === 'success'
+const StripeBar = memo(function StripeBar({ value, status }: ProgressBarProps) {
+  const done = status === 'uploaded'
   return (
     <div className='stripe'>
       <div
         className='stripe-fill'
         style={{
           width: `${value}%`,
-          background: done ? '#16a34a' : 'linear-gradient(90deg,#f59e0b,#ef4444)'
+          background: done
+            ? '#16a34a'
+            : 'linear-gradient(90deg,#f59e0b,#ef4444)'
         }}
       />
       <span className='stripe-value'>{Math.round(value)}%</span>
@@ -67,77 +65,46 @@ const StripeBar = memo(function StripeBar({
 
 const CardItem = memo(function CardItem({
   item,
+  upload,
   cancel,
   remove,
+  canUpload,
   ProgressBar: Bar
 }: FileItemProps) {
-  const active =
-    item.progress.phase === 'reading' || item.progress.phase === 'uploading'
+  const busy = item.status === 'loading' || item.status === 'uploading'
+  const value = item.status === 'loading' ? item.loadProgress : item.uploadProgress
 
   return (
     <li className='card-item'>
       <div className='card-item-top'>
         <strong>{item.file.name}</strong>
-        <button type='button' onClick={active ? cancel : remove}>
-          {active ? 'Stop' : 'Remove'}
-        </button>
+        <span>
+          {item.status === 'ready' && canUpload ? (
+            <button type='button' onClick={upload}>
+              Send
+            </button>
+          ) : null}
+          <button type='button' onClick={busy ? cancel : remove}>
+            {busy ? 'Stop' : 'Remove'}
+          </button>
+        </span>
       </div>
-      <Bar value={item.progress.overall} phase={item.progress.phase} />
-      <small>{formatBytes(item.file.size)}</small>
+      {busy || item.status === 'uploaded' ? (
+        <Bar value={value} status={item.status} />
+      ) : null}
+      <small>
+        {item.status} · {formatBytes(item.file.size)}
+      </small>
     </li>
   )
 })
 
-/* ---------- headless demo ---------- */
-
-function HeadlessDemo() {
-  const { items, addFiles, cancel, overall, isUploading } = useFileUpload({
-    url: UPLOAD_URL,
-    readBeforeUpload: true
-  })
-
-  return (
-    <div className='headless'>
-      <input
-        type='file'
-        multiple
-        onChange={(event) => addFiles(event.target.files)}
-      />
-
-      {items.length > 0 ? (
-        <>
-          <p className='headless-total'>
-            {Math.round(overall)}% overall
-            {isUploading ? (
-              <button type='button' onClick={() => cancel()}>
-                Cancel all
-              </button>
-            ) : null}
-          </p>
-          <ul>
-            {items.map((item) => (
-              <li key={item.id}>
-                <code>{item.file.name}</code> — {item.progress.phase} ·{' '}
-                {Math.round(item.progress.overall)}%
-                {item.progress.bytesPerSecond > 0
-                  ? ` · ${formatBytes(item.progress.bytesPerSecond)}/s`
-                  : ''}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-    </div>
-  )
-}
-
 /* ---------- app ---------- */
 
 const App = () => {
-  const [demo, setDemo] = useState<DemoId>('default')
+  const [demo, setDemo] = useState<DemoId>('load')
   const [failing, setFailing] = useState(false)
   const url = failing ? FAILING_URL : UPLOAD_URL
-
   const active = DEMOS.find((entry) => entry.id === demo)
 
   return (
@@ -145,9 +112,8 @@ const App = () => {
       <header>
         <h1>react-file-upload-progress</h1>
         <p className='sub'>
-          Real progress for both phases — reading the file off disk, and pushing
-          it to the server. The dev server throttles uploads on purpose so the
-          bars are actually watchable.
+          A progress bar for getting a file <em>into the browser</em> — and
+          another for sending it to a server, only when you say so.
         </p>
       </header>
 
@@ -164,70 +130,62 @@ const App = () => {
         ))}
       </nav>
 
-      <label className='toggle'>
-        <input
-          type='checkbox'
-          checked={failing}
-          onChange={(event) => setFailing(event.target.checked)}
-        />
-        Make the server fail, to see the error and retry states
-      </label>
+      {demo !== 'load' ? (
+        <label className='toggle'>
+          <input
+            type='checkbox'
+            checked={failing}
+            onChange={(event) => setFailing(event.target.checked)}
+          />
+          Make the server fail, to see the error and retry states
+        </label>
+      ) : null}
 
       <p className='blurb'>{active?.blurb}</p>
 
       <section className='stage'>
-        {demo === 'default' ? (
-          <FileUpload url={url} hint='Any file, up to 50MB' maxSize={50e6} />
-        ) : null}
-
-        {demo === 'phases' ? (
+        {demo === 'load' ? (
           <FileUpload
-            url={url}
-            readBeforeUpload
-            showOverallBar
-            label='Drop files to read, then upload'
-            hint='The first 15% of each bar is the disk read'
+            maxSize={MAX_SIZE}
+            label='Drop a file to load it into the browser'
+            hint='Nothing is uploaded — there is no url set'
           />
         ) : null}
 
-        {demo === 'themed' ? (
+        {demo === 'upload' ? (
           <FileUpload
             url={url}
-            label='Themed bars'
-            hint='width, color, height, trackColor'
-            progressBar={{
-              width: '100%',
-              height: 12,
-              color: '#8b5cf6',
-              trackColor: '#ede9fe',
-              radius: 4,
-              showLabel: true
-            }}
+            maxSize={MAX_SIZE}
+            hint='Loads first, then waits for you to press Upload'
           />
         ) : null}
 
-        {demo === 'slots' ? (
+        {demo === 'auto' ? (
           <FileUpload
             url={url}
+            uploadFileOnLoad
+            maxSize={MAX_SIZE}
+            hint='Uploads itself as soon as it has loaded'
+          />
+        ) : null}
+
+        {demo === 'custom' ? (
+          <FileUpload
+            url={url}
+            maxSize={MAX_SIZE}
             label='Custom card and bar'
             components={{ Item: CardItem, ProgressBar: StripeBar }}
           />
         ) : null}
-
-        {demo === 'headless' ? <HeadlessDemo /> : null}
       </section>
 
-      <section className='standalone'>
-        <h2>ProgressBar on its own</h2>
-        <p className='blurb'>
-          The bar is exported separately, with no upload attached.
+      {PROD ? (
+        <p className='note'>
+          This deployed demo posts to httpbin.org, so upload speed is real
+          network time and files are capped at 5MB. Running it locally uses a
+          throttled endpoint built into the dev server.
         </p>
-        <div className='bars'>
-          <ProgressBar value={35} showLabel />
-          <ProgressBar value={70} color='#22c55e' height={10} showLabel />
-          <ProgressBar value={0} indeterminate />
-        </div>
-      </section>
+      ) : null}
     </main>
   )
 }

@@ -28,11 +28,11 @@ export interface DropZoneProps {
 }
 
 /**
- * Swap any piece of the default UI for your own.
+ * Swap any piece of the default UI for your own. Anything you leave out keeps
+ * the default, so overriding one slot costs one line.
  *
  * Components rather than render props, so an override can be wrapped in
- * `React.memo` — these re-render on every progress tick, which is up to ten
- * times a second per file.
+ * `React.memo` — these re-render on every progress tick.
  *
  * Note that the drag-and-drop handlers stay on the wrapper this component owns,
  * not on the DropZone slot. A custom drop zone therefore cannot accidentally
@@ -58,16 +58,13 @@ export interface FileUploadProps extends UseFileUploadOptions {
   disabled?: boolean
   label?: React.ReactNode
   hint?: React.ReactNode
-  showFileList?: boolean
-  /** Adds one size-weighted bar for the whole batch above the list. */
-  showOverallBar?: boolean
   components?: FileUploadComponents
   classNames?: FileUploadClassNames
   /** Forwarded to every bar — width, color, height, label formatting. */
   progressBar?: Partial<ProgressBarProps>
   className?: string
   style?: React.CSSProperties
-  /** Replaces the entire body with your own render, keeping the queue logic. */
+  /** Replaces the whole body with your own render, keeping the file logic. */
   children?: (api: UseFileUploadResult) => React.ReactNode
 }
 
@@ -105,8 +102,6 @@ export function FileUpload(props: FileUploadProps): React.ReactElement {
     disabled = false,
     label = 'Drop files here, or click to browse',
     hint,
-    showFileList = true,
-    showOverallBar = false,
     components,
     classNames,
     progressBar,
@@ -118,7 +113,7 @@ export function FileUpload(props: FileUploadProps): React.ReactElement {
   useStyles()
 
   const api = useFileUpload(props)
-  const { items, rejected, addFiles, cancel, retry, remove, overall } = api
+  const { items, addFiles, upload, cancel, retry, remove } = api
 
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [isDragging, setDragging] = React.useState(false)
@@ -130,6 +125,10 @@ export function FileUpload(props: FileUploadProps): React.ReactElement {
   const DropZone = components?.DropZone ?? DefaultDropZone
   const Item = components?.Item ?? FileItem
   const Bar = components?.ProgressBar ?? ProgressBar
+
+  // An upload button only makes sense when there is somewhere to send it, and
+  // when it is not going to happen automatically anyway.
+  const canUpload = Boolean(props.url) && !props.uploadFileOnLoad
 
   const browse = React.useCallback(() => {
     if (!disabled) inputRef.current?.click()
@@ -206,17 +205,7 @@ export function FileUpload(props: FileUploadProps): React.ReactElement {
                 .join(' ')}
             />
 
-            {showOverallBar && items.length > 0 ? (
-              <Bar
-                value={overall}
-                showLabel
-                aria-label='Overall upload progress'
-                className={classNames?.bar}
-                {...progressBar}
-              />
-            ) : null}
-
-            {showFileList && items.length > 0 ? (
+            {items.length > 0 ? (
               <ul
                 className={['rfu-list', classNames?.list]
                   .filter(Boolean)
@@ -226,9 +215,11 @@ export function FileUpload(props: FileUploadProps): React.ReactElement {
                   <Item
                     key={item.id}
                     item={item}
+                    upload={() => upload(item.id)}
                     cancel={() => cancel(item.id)}
                     retry={() => retry(item.id)}
                     remove={() => remove(item.id)}
+                    canUpload={canUpload}
                     ProgressBar={Bar}
                     progressBarProps={{
                       className: classNames?.bar,
@@ -236,14 +227,6 @@ export function FileUpload(props: FileUploadProps): React.ReactElement {
                     }}
                     className={classNames?.item}
                   />
-                ))}
-              </ul>
-            ) : null}
-
-            {rejected.length > 0 ? (
-              <ul className='rfu-rejected'>
-                {rejected.map((entry, index) => (
-                  <li key={`${entry.file.name}-${index}`}>{entry.reason}</li>
                 ))}
               </ul>
             ) : null}

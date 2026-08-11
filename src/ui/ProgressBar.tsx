@@ -1,24 +1,24 @@
 import * as React from 'react'
 
 import { clampPercent } from '../core/progress'
-import type { TransferPhase } from '../core/types'
+import type { FileStatus } from '../core/types'
 import { useStyles } from './useStyles'
 
 export interface ProgressBarProps {
   /** 0–100. Clamped, so a stray 103 will not overflow the track. */
   value: number
-  /** Animate instead of filling, for when the total size is unknown. */
-  indeterminate?: boolean
   /**
-   * Tints the fill so reading and uploading are distinguishable at a glance,
+   * Tints the fill so loading and uploading are distinguishable at a glance,
    * and turns it red or green on a terminal state.
    */
-  phase?: TransferPhase
+  status?: FileStatus
+  /** Animate instead of filling, for when the total size is unknown. */
+  indeterminate?: boolean
   /** Overall width. Numbers are treated as px. Defaults to 100%. */
   width?: number | string
   /** Track thickness. Numbers are treated as px. Defaults to 6px. */
   height?: number | string
-  /** Fill color. Overrides the phase tint. */
+  /** Fill color. Overrides the status tint. */
   color?: string
   /** Color of the unfilled track. */
   trackColor?: string
@@ -26,7 +26,7 @@ export interface ProgressBarProps {
   radius?: number | string
   /** Render the percentage beside the track. */
   showLabel?: boolean
-  formatLabel?: (value: number, phase: TransferPhase) => React.ReactNode
+  formatLabel?: (value: number, status: FileStatus) => React.ReactNode
   className?: string
   style?: React.CSSProperties
   'aria-label'?: string
@@ -39,7 +39,7 @@ const defaultFormatLabel = (value: number): React.ReactNode =>
   `${Math.round(value)}%`
 
 /**
- * The bar on its own, with no upload attached.
+ * The bar on its own, with no file attached.
  *
  * Every visual prop maps to a `--rfu-*` custom property rather than a hardcoded
  * style, so the same knobs are reachable from a stylesheet when props are
@@ -48,8 +48,8 @@ const defaultFormatLabel = (value: number): React.ReactNode =>
 export function ProgressBar(props: ProgressBarProps): React.ReactElement {
   const {
     value,
+    status = 'uploading',
     indeterminate = false,
-    phase = 'uploading',
     width,
     height,
     color,
@@ -79,7 +79,7 @@ export function ProgressBar(props: ProgressBarProps): React.ReactElement {
   return (
     <div
       className={['rfu-progress', className].filter(Boolean).join(' ')}
-      data-phase={phase}
+      data-status={status}
       data-indeterminate={indeterminate ? 'true' : undefined}
       // React.CSSProperties has no room for `--*` keys, hence the cast.
       style={{ ...theme, ...style } as React.CSSProperties}
@@ -102,7 +102,7 @@ export function ProgressBar(props: ProgressBarProps): React.ReactElement {
       </div>
       {showLabel ? (
         <span className='rfu-progress-label'>
-          {formatLabel(percent, phase)}
+          {formatLabel(percent, status)}
         </span>
       ) : null}
     </div>

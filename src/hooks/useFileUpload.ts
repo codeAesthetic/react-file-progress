@@ -1,124 +1,67 @@
 import * as React from 'react'
 
 import { isAbortError } from '../core/errors'
-import { transferFile } from '../core/transfer'
-import type { TransferOptions } from '../core/transfer'
-import type {
-  TransferError,
-  TransferProgress,
-  UploadResult
-} from '../core/types'
+import { loadFileWithProgress } from '../core/loadFile'
+import { THROTTLE_MS, throttle, toPercent } from '../core/progress'
+import type { UploadItem } from '../core/types'
+import { uploadWithProgress } from '../core/upload'
 import { validateFile } from '../core/validate'
-import type { ValidationOptions } from '../core/validate'
 
-export interface UploadItem {
-  id: string
-  file: File
-  progress: TransferProgress
-  error: TransferError | null
-  result: UploadResult | null
-}
-
-export interface RejectedFile {
-  file: File
-  reason: string
-}
-
-export interface UseFileUploadOptions
-  extends TransferOptions, ValidationOptions {
-  /** Begin transferring as soon as files are added. Defaults to true. */
-  autoStart?: boolean
-  /** How many files may be in flight at once. Defaults to 3. */
-  concurrency?: number
-  /** Cap on how many files the list will hold. */
-  maxFiles?: number
-  onItemComplete?: (item: UploadItem) => void
-  onItemError?: (item: UploadItem) => void
-  /** Fires once the last in-flight transfer settles. */
-  onAllComplete?: (items: UploadItem[]) => void
-  onReject?: (rejected: RejectedFile[]) => void
+export interface UseFileUploadOptions {
+  /** Where `upload()` sends files. Only needed if you actually upload. */
+  url?: string
+  /** Upload each file as soon as it finishes loading into the browser. */
+  uploadFileOnLoad?: boolean
+  /** Allowed file types, same grammar as the input attribute: '.pdf,image/*'. */
+  accept?: string
+  /** Largest allowed file, in bytes. */
+  maxSize?: number
+  method?: string
+  headers?: Record<string, string>
+  /** Multipart field name holding the file. Defaults to 'file'. */
+  fieldName?: string
+  /** The file is now in the browser — `item.data` holds its bytes. */
+  onLoadComplete?: (item: UploadItem) => void
+  /** The server accepted the file — `item.response` holds its reply. */
+  onUploadComplete?: (item: UploadItem) => void
+  /** Loading, uploading or validation failed. */
+  onError?: (item: UploadItem) => void
 }
 
 export interface UseFileUploadResult {
   items: UploadItem[]
-  /** Files turned away by `accept`, `maxSize` or `maxFiles`. */
-  rejected: RejectedFile[]
   addFiles: (files: FileList | File[] | null) => void
-  /** Queue one item, or every not-yet-started item when called bare. */
-  start: (id?: string) => void
-  /** Abort one item, or everything in flight when called bare. */
+  /** Upload one ready file, or every ready file when called bare. */
+  upload: (id?: string) => void
+  /** Abort one file, or everything in flight when called bare. */
   cancel: (id?: string) => void
+  /** Re-run whichever stage failed. */
   retry: (id: string) => void
   remove: (id: string) => void
   clear: () => void
-  /** Size-weighted progress across every item, 0–100. */
-  overall: number
-  isUploading: boolean
-}
-
-const IDLE_PROGRESS: TransferProgress = {
-  phase: 'idle',
-  loaded: 0,
-  total: 0,
-  percent: 0,
-  overall: 0,
-  bytesPerSecond: 0,
-  etaSeconds: null,
-  indeterminate: false
-}
-
-const ACTIVE_PHASES = ['reading', 'uploading'] as const
-
-function isActive(item: UploadItem): boolean {
-  return (ACTIVE_PHASES as readonly string[]).includes(item.progress.phase)
+  /** True while any file is loading or uploading. */
+  isBusy: boolean
 }
 
 let idCounter = 0
 const nextId = (): string => `rfu-${++idCounter}`
 
-/**
- * Picks out the keys `transferFile` understands.
- *
- * Spelled out rather than stripped with a rest element: which unused
- * destructured bindings get reported differs between TypeScript's
- * `noUnusedLocals` and eslint's `ignoreRestSiblings`, and an explicit list
- * cannot silently start forwarding a UI option into the transfer layer.
- */
-function toTransferOptions(options: UseFileUploadOptions): TransferOptions {
-  return {
-    url: options.url,
-    method: options.method,
-    headers: options.headers,
-    body: options.body,
-    fieldName: options.fieldName,
-    formData: options.formData,
-    withCredentials: options.withCredentials,
-    timeout: options.timeout,
-    readBeforeUpload: options.readBeforeUpload,
-    transform: options.transform,
-    phaseWeights: options.phaseWeights,
-    throttleMs: options.throttleMs
-  }
-}
+const message = (error: unknown): string =>
+  error instanceof Error ? error.message : 'Something went wrong'
 
 /**
- * Owns the queue, the per-file state machine and the abort controllers.
+ * Owns the file list and both stages.
  *
  * Exported on its own so the UI in this package is entirely optional — take the
  * hook and render whatever you like.
  */
 export function useFileUpload(
-  options: UseFileUploadOptions
+  options: UseFileUploadOptions = {}
 ): UseFileUploadResult {
-  // Only `concurrency` is read during render; `autoStart` and `maxFiles` are
-  // consulted inside callbacks, which read the latest options through the ref.
-  const { concurrency = 3 } = options
-
   const [items, setItems] = React.useState<UploadItem[]>([])
-  const [rejected, setRejected] = React.useState<RejectedFile[]>([])
 
   // Options are almost always a fresh object literal each render. Reading them
-  // through a ref keeps callbacks stable without asking consumers to memoize.
+  // through a ref keeps every callback stable without asking consumers to memoize.
   const optionsRef = React.useRef(options)
   optionsRef.current = options
 
@@ -126,7 +69,6 @@ export function useFileUpload(
   itemsRef.current = items
 
   const controllers = React.useRef(new Map<string, AbortController>())
-  const queued = React.useRef(new Set<string>())
 
   const patch = React.useCallback(
     (id: string, update: (item: UploadItem) => UploadItem): void => {
@@ -137,102 +79,219 @@ export function useFileUpload(
     []
   )
 
-  const run = React.useCallback(
-    async (item: UploadItem): Promise<void> => {
+  const startUpload = React.useCallback(
+    async (id: string, file: File, data: Blob): Promise<void> => {
+      const { url, method, headers, fieldName, onUploadComplete, onError } =
+        optionsRef.current
+
+      if (!url) {
+        // eslint-disable-next-line no-console
+        console.warn(
+          '[react-file-upload-progress] Cannot upload without a `url`. ' +
+            'The file is loaded and available as item.data.'
+        )
+        return
+      }
+
       const controller = new AbortController()
-      controllers.current.set(item.id, controller)
+      controllers.current.set(id, controller)
 
-      const options = optionsRef.current
-      const { onItemComplete, onItemError, onProgress } = options
-      const transferOptions = toTransferOptions(options)
-      const willRead = Boolean(
-        transferOptions.readBeforeUpload || transferOptions.transform
-      )
-
-      patch(item.id, (current) => ({
-        ...current,
-        error: null,
-        result: null,
-        progress: {
-          ...IDLE_PROGRESS,
-          phase: willRead ? 'reading' : 'uploading'
-        }
+      patch(id, (item) => ({
+        ...item,
+        status: 'uploading',
+        uploadProgress: 0,
+        error: null
       }))
 
-      try {
-        const result = await transferFile(
-          item.file,
-          {
-            ...transferOptions,
-            onProgress: (progress) => {
-              onProgress?.(progress)
-              patch(item.id, (current) => ({ ...current, progress }))
-            }
-          },
-          controller.signal
-        )
+      const emit = throttle((percent: number) => {
+        patch(id, (item) => ({ ...item, uploadProgress: percent }))
+      }, THROTTLE_MS)
 
-        patch(item.id, (current) => {
-          const next = { ...current, result, error: null }
-          onItemComplete?.(next)
+      try {
+        const result = await uploadWithProgress(data, file.name, {
+          url,
+          method,
+          headers,
+          fieldName,
+          onProgress: (loaded, total) => emit(toPercent(loaded, total)),
+          signal: controller.signal
+        })
+
+        emit.cancel()
+        patch(id, (item) => {
+          const next: UploadItem = {
+            ...item,
+            status: 'uploaded',
+            uploadProgress: 100,
+            response: result.data
+          }
+          onUploadComplete?.(next)
           return next
         })
       } catch (error) {
-        const canceled = isAbortError(error)
-        patch(item.id, (current) => {
-          const next: UploadItem = {
-            ...current,
-            error: canceled ? null : (error as TransferError),
-            progress: {
-              ...current.progress,
-              phase: canceled ? 'canceled' : 'error',
-              bytesPerSecond: 0,
-              etaSeconds: null
+        emit.cancel()
+        // Canceling an upload leaves the file loaded and ready to try again —
+        // the bytes are still in the browser, only the request went away.
+        if (isAbortError(error)) {
+          patch(id, (item) => ({ ...item, status: 'ready', uploadProgress: 0 }))
+        } else {
+          patch(id, (item) => {
+            const next: UploadItem = {
+              ...item,
+              status: 'error',
+              error: message(error)
             }
-          }
-          if (!canceled) onItemError?.(next)
-          return next
-        })
+            onError?.(next)
+            return next
+          })
+        }
       } finally {
-        controllers.current.delete(item.id)
+        controllers.current.delete(id)
       }
     },
     [patch]
   )
 
-  // The pump. Re-runs on every progress tick, which is what frees a slot the
-  // moment a transfer settles rather than at the end of the whole batch.
-  React.useEffect(() => {
-    if (queued.current.size === 0) return
+  const startLoad = React.useCallback(
+    async (id: string, file: File): Promise<void> => {
+      const controller = new AbortController()
+      controllers.current.set(id, controller)
 
-    let slots = concurrency - items.filter(isActive).length
+      const emit = throttle((percent: number) => {
+        patch(id, (item) => ({ ...item, loadProgress: percent }))
+      }, THROTTLE_MS)
 
-    for (const id of Array.from(queued.current)) {
-      if (slots <= 0) break
-      const item = items.find((candidate) => candidate.id === id)
-      if (!item) {
-        queued.current.delete(id)
-        continue
+      try {
+        const data = await loadFileWithProgress(file, {
+          onProgress: (loaded, total) => emit(toPercent(loaded, total)),
+          signal: controller.signal
+        })
+
+        emit.cancel()
+        patch(id, (item) => {
+          const next: UploadItem = {
+            ...item,
+            data,
+            status: 'ready',
+            loadProgress: 100,
+            error: null
+          }
+          optionsRef.current.onLoadComplete?.(next)
+          return next
+        })
+
+        controllers.current.delete(id)
+        if (optionsRef.current.uploadFileOnLoad) {
+          await startUpload(id, file, data)
+        }
+      } catch (error) {
+        emit.cancel()
+        patch(id, (item) => {
+          const next: UploadItem = {
+            ...item,
+            status: 'error',
+            error: isAbortError(error) ? 'Canceled' : message(error)
+          }
+          optionsRef.current.onError?.(next)
+          return next
+        })
+        controllers.current.delete(id)
       }
-      if (isActive(item)) continue
+    },
+    [patch, startUpload]
+  )
 
-      queued.current.delete(id)
-      slots -= 1
-      void run(item)
+  const addFiles = React.useCallback(
+    (incoming: FileList | File[] | null): void => {
+      const list = Array.from(incoming ?? [])
+      if (list.length === 0) return
+
+      const { accept, maxSize, onError } = optionsRef.current
+
+      const created: UploadItem[] = list.map((file) => {
+        // Rejected files join the same list as an error, rather than living in
+        // a separate array the consumer has to render a second time.
+        const reason = validateFile(file, { accept, maxSize })
+        return {
+          id: nextId(),
+          file,
+          data: null,
+          status: reason ? 'error' : 'loading',
+          loadProgress: 0,
+          uploadProgress: 0,
+          error: reason,
+          response: null
+        }
+      })
+
+      setItems((prev) => [...prev, ...created])
+
+      for (const item of created) {
+        if (item.status === 'error') onError?.(item)
+        else void startLoad(item.id, item.file)
+      }
+    },
+    [startLoad]
+  )
+
+  const upload = React.useCallback(
+    (id?: string): void => {
+      for (const item of itemsRef.current) {
+        if (id !== undefined && item.id !== id) continue
+        if (item.status !== 'ready' || !item.data) continue
+        void startUpload(item.id, item.file, item.data)
+      }
+    },
+    [startUpload]
+  )
+
+  const cancel = React.useCallback((id?: string): void => {
+    if (id !== undefined) {
+      controllers.current.get(id)?.abort()
+      return
     }
-  }, [items, concurrency, run])
+    controllers.current.forEach((controller) => controller.abort())
+  }, [])
 
-  const isUploading = items.some(isActive) || queued.current.size > 0
+  const retry = React.useCallback(
+    (id: string): void => {
+      const item = itemsRef.current.find((candidate) => candidate.id === id)
+      if (!item) return
 
-  // onAllComplete fires on the falling edge, so it cannot double-fire while
-  // progress events keep the effect running.
-  const wasUploading = React.useRef(false)
-  React.useEffect(() => {
-    if (wasUploading.current && !isUploading) {
-      optionsRef.current.onAllComplete?.(itemsRef.current)
-    }
-    wasUploading.current = isUploading
-  }, [isUploading])
+      // Where it failed decides what to retry: bytes in hand means the upload
+      // is what broke, otherwise the file never finished loading.
+      if (item.data) {
+        void startUpload(item.id, item.file, item.data)
+        return
+      }
+
+      const { accept, maxSize } = optionsRef.current
+      const reason = validateFile(item.file, { accept, maxSize })
+      if (reason) {
+        patch(id, (current) => ({ ...current, status: 'error', error: reason }))
+        return
+      }
+
+      patch(id, (current) => ({
+        ...current,
+        status: 'loading',
+        loadProgress: 0,
+        error: null
+      }))
+      void startLoad(item.id, item.file)
+    },
+    [patch, startLoad, startUpload]
+  )
+
+  const remove = React.useCallback((id: string): void => {
+    controllers.current.get(id)?.abort()
+    setItems((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  const clear = React.useCallback((): void => {
+    controllers.current.forEach((controller) => controller.abort())
+    setItems([])
+  }, [])
 
   React.useEffect(() => {
     const inFlight = controllers.current
@@ -242,127 +301,18 @@ export function useFileUpload(
     }
   }, [])
 
-  const addFiles = React.useCallback(
-    (incoming: FileList | File[] | null): void => {
-      if (!incoming) return
-      const list = Array.from(incoming)
-      if (list.length === 0) return
-
-      const { accept, maxSize, maxFiles: limit, onReject } = optionsRef.current
-      const accepted: UploadItem[] = []
-      const refused: RejectedFile[] = []
-      let room =
-        limit === undefined ? Infinity : limit - itemsRef.current.length
-
-      for (const file of list) {
-        const reason = validateFile(file, { accept, maxSize })
-        if (reason) {
-          refused.push({ file, reason })
-          continue
-        }
-        if (room <= 0) {
-          refused.push({ file, reason: `Only ${limit} files can be uploaded` })
-          continue
-        }
-        room -= 1
-        accepted.push({
-          id: nextId(),
-          file,
-          progress: { ...IDLE_PROGRESS },
-          error: null,
-          result: null
-        })
-      }
-
-      if (refused.length > 0) {
-        setRejected((prev) => [...prev, ...refused])
-        onReject?.(refused)
-      }
-      if (accepted.length === 0) return
-
-      if (optionsRef.current.autoStart !== false) {
-        accepted.forEach((item) => queued.current.add(item.id))
-      }
-      setItems((prev) => [...prev, ...accepted])
-    },
-    []
+  const isBusy = items.some(
+    (item) => item.status === 'loading' || item.status === 'uploading'
   )
-
-  const start = React.useCallback((id?: string): void => {
-    const targets = id
-      ? itemsRef.current.filter((item) => item.id === id)
-      : itemsRef.current.filter((item) => item.progress.phase === 'idle')
-
-    if (targets.length === 0) return
-    targets.forEach((item) => queued.current.add(item.id))
-    // Nudge the pump: it keys off `items`, so it needs a new array identity.
-    setItems((prev) => [...prev])
-  }, [])
-
-  const cancel = React.useCallback((id?: string): void => {
-    if (id) {
-      queued.current.delete(id)
-      controllers.current.get(id)?.abort()
-      return
-    }
-    queued.current.clear()
-    controllers.current.forEach((controller) => controller.abort())
-  }, [])
-
-  const retry = React.useCallback(
-    (id: string): void => {
-      patch(id, (item) => ({
-        ...item,
-        error: null,
-        progress: { ...IDLE_PROGRESS }
-      }))
-      queued.current.add(id)
-    },
-    [patch]
-  )
-
-  const remove = React.useCallback((id: string): void => {
-    queued.current.delete(id)
-    controllers.current.get(id)?.abort()
-    setItems((prev) => prev.filter((item) => item.id !== id))
-  }, [])
-
-  const clear = React.useCallback((): void => {
-    queued.current.clear()
-    controllers.current.forEach((controller) => controller.abort())
-    setItems([])
-    setRejected([])
-  }, [])
-
-  // Weighted by file size — a 2KB thumbnail should not move the bar as much as
-  // the 40MB video queued behind it.
-  const overall = React.useMemo(() => {
-    if (items.length === 0) return 0
-    const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0)
-    if (totalBytes <= 0) {
-      return (
-        items.reduce((sum, item) => sum + item.progress.overall, 0) /
-        items.length
-      )
-    }
-    return (
-      items.reduce(
-        (sum, item) => sum + item.progress.overall * item.file.size,
-        0
-      ) / totalBytes
-    )
-  }, [items])
 
   return {
     items,
-    rejected,
     addFiles,
-    start,
+    upload,
     cancel,
     retry,
     remove,
     clear,
-    overall,
-    isUploading
+    isBusy
   }
 }

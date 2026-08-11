@@ -81,15 +81,13 @@ h2 {
   margin-bottom: 40px;
 }
 
-.standalone {
-  padding-top: 24px;
+.note {
+  padding-top: 20px;
+  margin-top: 24px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #9ca3af;
   border-top: 1px solid #e5e7eb;
-}
-
-.bars {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
 }
 
 /* ---- custom slot demo ---- */
@@ -114,6 +112,7 @@ h2 {
 
 .card-item-top button {
   padding: 3px 8px;
+  margin-left: 4px;
   font-size: 11px;
   background: #fff;
   border: 1px solid #d1d5db;
